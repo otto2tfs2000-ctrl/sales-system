@@ -1750,35 +1750,29 @@ function getStaff() { return getMonthStaff(state.store, state.month); }
 // ── 週期計算（週一到週日，按年曆） ──
 // 回傳該月所有週段的 label 陣列，如 ["5/1-5/4","5/5-5/11",...]
 function getWeeks(month) {
+  month = Number(month);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return [];
   const lastDay = daysInMonth(month);
-  const monthStart = new Date(YEAR, month - 1, 1);
-  // 找該月1日是星期幾（0=Sunday），算出當週的週一
-  const dow = monthStart.getDay(); // 0=Sun,1=Mon,...
-  const daysFromMon = (dow + 6) % 7; // 距離週一幾天
-  // 第一個週一（可能在上月底）
-  let monday = new Date(YEAR, month - 1, 1 - daysFromMon);
-
+  const firstWeekday = new Date(YEAR, month - 1, 1).getDay();
+  const daysFromMonday = (firstWeekday + 6) % 7;
   const weeks = [];
-  while (true) {
-    const sunday = new Date(monday.getTime() + 6 * 86400000);
-    // 週段裁切到本月範圍
-    const startD = Math.max(1, monday.getMonth() + 1 === month ? monday.getDate() : 1);
-    const endD   = Math.min(lastDay, sunday.getMonth() + 1 === month ? sunday.getDate() : lastDay);
-    if (startD > lastDay) break;
-    weeks.push(`${month}/${startD}-${month}/${endD}`);
-    monday = new Date(monday.getTime() + 7 * 86400000);
-    if (monday.getMonth() + 1 > month) break;
+  // 按本月日號分段；最後一週在月底結束，不需比較跨年的月份數字。
+  for (let start = 1, end = Math.min(lastDay, 7 - daysFromMonday);
+       start <= lastDay;
+       start = end + 1, end = Math.min(lastDay, end + 7)) {
+    weeks.push(`${month}/${start}-${month}/${end}`);
   }
   return weeks;
 }
 
 // 給定月份與日期，回傳對應的週段 label
 function getWeekForDate(month, day) {
-  for (const w of getWeeks(month)) {
-    const [s, e] = w.split('-').map(x => parseInt(x.split('/')[1]));
-    if (day >= s && day <= e) return w;
-  }
-  return getWeeks(month).at(-1);
+  day = Number(day);
+  if (!Number.isInteger(day) || day < 1 || day > daysInMonth(Number(month))) return;
+  return getWeeks(month).find(week => {
+    const [start, end] = week.split('-').map(x => Number(x.split('/')[1]));
+    return day >= start && day <= end;
+  });
 }
 
 // 在初始化時重新用正確週別標記所有舊資料
@@ -1786,7 +1780,7 @@ function retagRecordWeeks() {
   let changed = 0;
   state.records.forEach(r => {
     const correct = getWeekForDate(r.month, r.day);
-    if (r.week !== correct) { r.week = correct; changed++; }
+    if (correct && r.week !== correct) { r.week = correct; changed++; }
   });
   if (changed > 0) { save(); }
 }
@@ -3562,6 +3556,7 @@ function addRecord() {
   const note = document.getElementById('f-note').value.trim();
   const hqInv = document.getElementById('f-hq-inv')?.checked || false;
   const week = getWeekForDate(state.month, day);
+  if (!week) { showToast('請選擇有效的業績日期', true); return; }
   // 總部發票：完整號碼直接存，不加前綴；一般發票：存後4碼，顯示時組合前綴
   const invSuffix = invRaw;
   const invPrefix = hqInv ? '' : (state.invPrefixes[state.month] || '');
@@ -3790,7 +3785,10 @@ function closeEditModal() {
 function saveEdit() {
   const rec = state.records.find(r => r.id === editingId);
   if (!rec) return;
-  rec.day = parseInt(document.getElementById('e-day').value);
+  const day = parseInt(document.getElementById('e-day').value);
+  const week = getWeekForDate(rec.month, day);
+  if (!week) { showToast('請選擇有效的業績日期', true); return; }
+  rec.day = day;
   rec.dept = document.getElementById('e-dept').value;
   rec.category = document.getElementById('e-cat').value;
   rec.source = document.getElementById('e-src').value;
@@ -3813,7 +3811,7 @@ function saveEdit() {
   } else {
     rec.amount = a1;
   }
-  rec.week = getWeekForDate(rec.month, rec.day);
+  rec.week = week;
   save();
   syncToFirebase(true);
   renderAll();
