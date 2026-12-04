@@ -4064,7 +4064,7 @@ function renderRaffle() {
   raffleFields.forEach(k => { const f=document.getElementById('rt-'+k); if(f) draft[k]=f.value; });
   const search = document.getElementById('raffle-search')?.value || '';
   el.innerHTML = `<div class="section-title">週年慶摸彩券｜流水號歸屬登記</div>
-  <p style="font-size:13px;color:var(--color-text-secondary);margin-bottom:16px">10～11 月每筆已入帳消費滿 1,000 元，自動列入待補券號（不足千元不累計）。姓名、金額與經手人直接帶入；單張或連續券號均可登記，前面的 0 會保留。退費、作廢及未入帳不計券。此分頁不受上方月份影響。儲存中獎公告後，下方票券明細會自動顯示中獎小卡，可直接標示領獎狀態。</p>
+  <p style="font-size:13px;color:var(--color-text-secondary);margin-bottom:16px">2026/10/1～12/4（含當日），每筆已入帳消費滿 1,000 元，自動列入待補券號（不足千元不累計）。姓名、金額與經手人直接帶入；單張或連續券號均可登記，前面的 0 會保留。退費、作廢及未入帳不計券。此分頁不受上方月份影響。儲存中獎公告後，下方票券明細會自動顯示中獎小卡，可直接標示領獎狀態。</p>
   <div class="raffle-actions" style="margin-bottom:12px"><label>部門篩選 <select id="raffle-dept-filter" onchange="raffleDeptFilter=this.value;renderRaffleList()"><option value="all">全部</option><option value="2F">2F</option><option value="4F">4F</option><option value="unknown">未分類</option></select></label><span style="font-size:12px;color:var(--color-text-secondary)">總計依目前會館及部門計算，不受關鍵字搜尋影響；不發放的業績不計張數。</span></div>
   <div class="kpi-grid" id="raffle-kpis"></div>
   <div class="raffle-panel" id="raffle-draw-panel"></div>
@@ -4088,7 +4088,10 @@ function renderRaffle() {
 
 function raffleSaleStore(r) { return r.store || (r.dept==='國圖'?'guotu':'flagship'); }
 function raffleEntitlement(r,includeExcluded=false) {
-  if(!r || (!includeExcluded && r.raffleExcluded) || r.voided || r.pending || r.pay==='未入帳' || r.pay2==='未入帳' || ['退費','退款'].includes(r.category) || Number(r.month)<10 || Number(r.month)>11) return 0;
+  if(!r || (!includeExcluded && r.raffleExcluded) || r.voided || r.pending || r.pay==='未入帳' || r.pay2==='未入帳' || ['退費','退款'].includes(r.category)) return 0;
+  const month=Number(r.month), day=Number(r.day), year=Number(r.year||YEAR);
+  if(!Number.isInteger(month)||month<10||month>12) return 0;
+  if(month===12 && (year!==2026 || !Number.isInteger(day) || day<1 || day>4)) return 0;
   return Math.max(0,Math.floor((Number(r.amount)||0)/1000));
 }
 
