@@ -588,6 +588,13 @@ button.raffle-pending-highlight:hover { background:#FFE4E6; border-color:#FDA4AF
 .annual-editor{border:1px solid #dce2d7;border-radius:16px;padding:24px;width:min(620px,calc(100vw - 24px));max-height:90vh;overflow:auto;box-sizing:border-box;box-shadow:0 15px 60px #0003;color:var(--color-text-primary)}.annual-editor::backdrop{background:#17231866}.annual-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.annual-editor h3{margin:0;font-size:18px}.annual-editor-heading button{border:0;background:transparent;font-size:18px;cursor:pointer}.annual-editor-targets{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}.annual-editor label{font-size:12px;font-weight:500}.annual-editor input[type=number],.annual-editor textarea{display:block;width:100%;box-sizing:border-box;margin-top:7px;padding:10px;border:1px solid #ccd5c6;border-radius:7px;font-size:14px;font-family:inherit}.annual-editor input[type=radio]{margin-right:8px}.annual-cash-mode{border:1px solid #dce2d7;border-radius:10px;padding:15px;margin-bottom:16px}.annual-cash-mode legend{font-size:13px;font-weight:600;padding:0 5px}.annual-cash-mode>label{display:block;margin-bottom:14px}.annual-cash-mode>label b{display:block;margin:7px 0 0 23px;color:#315e31}#annual-manual-fields{padding:12px;background:#fff9ee;border-radius:8px;margin:8px 0 14px}#annual-manual-fields>label{display:block;margin-bottom:12px}.annual-cash-mode>small{display:block;margin-top:8px}.annual-editor-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}.annual-history{font-size:11px;margin:12px 0}.annual-history p{padding:8px;background:#f7f8f5;line-height:1.8;overflow-wrap:anywhere}#annual-editor-error{font-size:12px;color:#c0342c;line-height:1.8}.annual-editor [disabled]{opacity:.6;cursor:wait}
 @media(max-width:760px){#tab-annual{padding-inline:12px}.app:has(#tab-annual.active) .topbar-right{flex-wrap:wrap}.annual-overview{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.annual-overview-card{padding:13px}.annual-overview-card strong{font-size:21px}.annual-heading h2{font-size:21px}.annual-editor{padding:18px}.annual-editor-targets{grid-template-columns:1fr}}
 
+.customer-history{border:1px solid var(--color-border);border-radius:var(--radius-lg);background:var(--color-surface);padding:12px 14px;margin-bottom:16px}
+.customer-history summary{font-size:14px;font-weight:700;cursor:pointer;color:var(--color-accent)}
+.customer-history p{font-size:12px;color:var(--color-text-secondary);margin:8px 0}
+.customer-history-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.customer-history-form input{flex:1;min-width:0;width:100%;padding:8px 10px}
+.customer-history .records-table{min-width:760px}
+.customer-history .records-table td:nth-child(8){white-space:normal;min-width:110px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -3143,7 +3150,51 @@ async function saveAnnualEditor() {
 // ══════════════════════════════════════
 //  RENDER: ENTRY
 // ══════════════════════════════════════
+let customerHistoryQuery = '';
+function customerHistoryKey(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase('zh-TW').replace(/\s+/g, '');
+}
+function customerHistoryMatches(query, records, store) {
+  const key = customerHistoryKey(query);
+  if (!key) return [];
+  return records.filter(r => r && raffleSaleStore(r) === store && customerHistoryKey(r.customer).includes(key))
+    .sort((a,b) => (Number(b.year)||YEAR)-(Number(a.year)||YEAR) || Number(b.month)-Number(a.month) || Number(b.day)-Number(a.day));
+}
+function updateCustomerHistory(value) {
+  customerHistoryQuery=value;
+  renderCustomerHistoryResults();
+}
+function clearCustomerHistory() {
+  const input=document.getElementById('customer-history-name');
+  if(!input)return;
+  input.value='';
+  updateCustomerHistory('');
+  input.focus();
+}
+function renderCustomerHistoryResults() {
+  const results=document.getElementById('customer-history-results');
+  const status=document.getElementById('customer-history-status');
+  if(!results||!status)return;
+  results.innerHTML='';
+  if(!customerHistoryKey(customerHistoryQuery)){status.textContent='請輸入客戶姓名或部分姓名。';return;}
+  const rows=customerHistoryMatches(customerHistoryQuery,state.records,state.store);
+  status.textContent=rows.length?'找到 '+rows.length+' 筆交易（由新到舊）。':'找不到符合的交易。請確認姓名寫法或切換會館。';
+  if(!rows.length)return;
+  const esc=raffleEscape;
+  results.innerHTML=`<div class="table-wrap" tabindex="0" role="region" aria-label="客戶歷史交易明細">
+    <table class="records-table"><thead><tr><th>日期</th><th>客戶</th><th>部門</th><th>購買種類</th><th>金額</th><th>發票號碼</th><th>經手人</th><th>備註</th><th>狀態</th></tr></thead>
+    <tbody>${rows.map(r=>{
+      const invoice=r.invSuffix?(r.hqInv?'':(r.invPrefix||state.invPrefixes[r.month]||''))+r.invSuffix:'—';
+      const status=r.voided?'作廢':r.pending||r.pay==='未入帳'||r.pay2==='未入帳'?'未入帳':Number(r.amount)<0?'退款':'已入帳';
+      return `<tr><td>${esc((r.year||YEAR)+'/'+r.month+'/'+r.day)}</td><td>${esc(r.customer)}</td><td>${esc(r.dept||'—')}</td><td>${esc(r.category||'—')}</td><td>${Number.isFinite(Number(r.amount))?'$'+fmt(Number(r.amount)):'—'}</td><td class="inv-col">${esc(invoice)}</td><td>${esc(r.staff||'—')}</td><td>${esc(r.note||'—')}</td><td>${status}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
 function renderEntry() {
+  const previousSearch=document.getElementById('customer-history-name');
+  const searchFocused=!!previousSearch&&document.activeElement===previousSearch;
+  const searchSelection=searchFocused?[previousSearch.selectionStart,previousSearch.selectionEnd]:null;
+  const searchOpen=document.getElementById('customer-history')?.open||false;
   const depts = getDepts();
   const allStaff = [...getMonthStaff('flagship', state.month), ...getMonthStaff('guotu', state.month)];
   const days = daysInMonth(state.month);
@@ -3326,6 +3377,17 @@ function renderEntry() {
     }).join('');
 
   document.getElementById('tab-entry').innerHTML = `
+    <details id="customer-history" class="customer-history" ${searchOpen?'open':''}>
+      <summary>搜尋客戶購買紀錄（跨月份）</summary>
+      <p>查詢目前會館所有已登記月份，可輸入家長、孩子或交易上登記的部分姓名。同名客戶請用日期與發票號碼核對。</p>
+      <form class="customer-history-form" onsubmit="event.preventDefault();updateCustomerHistory(document.getElementById('customer-history-name').value)">
+        <label for="customer-history-name">客戶姓名</label>
+        <input id="customer-history-name" type="search" maxlength="100" autocomplete="off" placeholder="輸入姓名或部分姓名" value="${raffleEscape(customerHistoryQuery)}" oninput="if(!event.isComposing)updateCustomerHistory(this.value)" oncompositionend="updateCustomerHistory(this.value)">
+        <button type="button" class="settings-btn" onclick="clearCustomerHistory()">清除</button>
+      </form>
+      <p id="customer-history-status" role="status"></p>
+      <div id="customer-history-results"></div>
+    </details>
     <div class="section-title"><span>🧾</span> 本月發票號碼首碼設定</div>
     <div class="inv-prefix-row">
       <label><span>🏷</span> ${state.month}月發票號首碼</label>
@@ -3412,6 +3474,12 @@ function renderEntry() {
   updateCatOpts();
   updatePayDetail();
   updateSplitPayBlock();
+  renderCustomerHistoryResults();
+  if(searchFocused){
+    const input=document.getElementById('customer-history-name');
+    input.focus({preventScroll:true});
+    if(searchSelection[0]!==null)input.setSelectionRange(...searchSelection);
+  }
 }
 
 function updateCatOpts() {
