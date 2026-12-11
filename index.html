@@ -4238,7 +4238,7 @@ function autofillRaffleEnd() {
 }
 
 
-// 六場抽獎公告：保留每場已核對公告，依目前券號歸屬即時比對。
+// 各場抽獎公告：保留每場已核對公告，依目前券號歸屬即時比對。
 let raffleDraws=JSON.parse(localStorage.getItem('anniversaryDraws')||'{}');
 let raffleDrawYear=String(YEAR),raffleDrawRound='1',raffleDrawReady=false,raffleDrawOff=null,raffleDrawSaving=false,raffleOcrBusy=false;
 let raffleDrawDrafts={},raffleDrawPreviews={},raffleOcrPromise=null;
@@ -4342,8 +4342,8 @@ function startRaffleDrawListener() {
 function renderRaffleDraw() {
   const el=document.getElementById('raffle-draw-panel');if(!el)return;
   const saved=raffleDraws[raffleDrawKey()],draft=raffleDrawDrafts[raffleDrawKey()];
-  el.innerHTML=`<div class="section-title">六次抽獎｜中獎券號比對</div>
-  <div class="raffle-actions" style="margin:0 0 12px"><label>活動年份 <input id="draw-year" type="number" min="2000" max="2100" style="width:90px" value="${raffleEscape(raffleDrawYear)}" onchange="changeRaffleDraw()"></label><label>抽獎場次 <select id="draw-round" onchange="changeRaffleDraw()">${[1,2,3,4,5,6].map(n=>`<option value="${n}" ${String(n)===raffleDrawRound?'selected':''}>第 ${n} 次</option>`).join('')}</select></label><label>抽獎日期 <input id="draw-date" type="date" oninput="rememberRaffleDrawDraft();scheduleRaffleDrawPreview()"></label></div>
+  el.innerHTML=`<div class="section-title">抽獎公告｜中獎券號比對</div>
+  <div class="raffle-actions" style="margin:0 0 12px"><label>活動年份 <input id="draw-year" type="number" min="2000" max="2100" style="width:90px" value="${raffleEscape(raffleDrawYear)}" onchange="changeRaffleDraw()"></label><label>抽獎場次 <select id="draw-round" onchange="changeRaffleDraw()">${[1,2,3,4,5,6,7].map(n=>`<option value="${n}" ${String(n)===raffleDrawRound?'selected':''}>第 ${n} 次</option>`).join('')}</select></label><label>抽獎日期 <input id="draw-date" type="date" oninput="rememberRaffleDrawDraft();scheduleRaffleDrawPreview()"></label></div>
   <p style="font-size:13px;color:var(--color-text-secondary);margin-bottom:10px">可直接貼上總部公告，支援「獎項一行、下方多筆券號」，頓號、逗號及換行都可分隔；也支援「券號 | 獎項」。貼上後會自動預覽。截圖辨識後請核對文字。比對時會合併前綴與流水號，數字券號的前置 0 不影響比對。同一券號僅可中獎一次，同一位會員的不同券號可在不同梯次中獎，各獎項分開記錄領獎狀態。只查找目前會館已登記的會員；沒有對應登記的公告券號會自動忽略。</p>
   <div class="raffle-actions"><input id="draw-image" type="file" accept="image/png,image/jpeg,image/webp" onchange="recognizeRaffleAnnouncement(this.files[0])"><span id="draw-ocr-status" style="font-size:12px"></span></div>
   <textarea id="draw-text" rows="6" style="margin-top:12px;width:100%;padding:10px;border:1px solid var(--color-border);border-radius:var(--radius-sm);font-family:inherit" placeholder="000101 | 藝術禮盒&#10;000205 | 百貨禮券" oninput="rememberRaffleDrawDraft();scheduleRaffleDrawPreview()"></textarea>
