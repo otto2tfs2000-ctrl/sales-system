@@ -3198,12 +3198,30 @@ function invoiceRecordPrefix(r) {
   return r.invPrefix!==undefined && r.invPrefix!==null ? String(r.invPrefix) : (state.invPrefixes[r.month]||'');
 }
 function invoiceFullNumber(r) { return r.invSuffix ? (r.hqInv?'':invoiceRecordPrefix(r))+r.invSuffix : ''; }
-function invoiceGroupKey(r) { return JSON.stringify([Number(r.year)||YEAR,raffleSaleStore(r),invoiceRecordPrefix(r)]); }
-function invoiceBookConfig(store=state.store,month=state.month) { return invoiceBooks[YEAR]?.[store]?.[month]||{}; }
-function invoiceDefaultPrefix() { return invoiceBookConfig().active ?? state.invPrefixes[state.month] ?? ''; }
-function invoicePrefixOptions() {
-  const cfg=invoiceBookConfig();
-  return [...new Set([invoiceDefaultPrefix(),...(cfg.prefixes||[]),...state.records.filter(r=>(Number(r.year)||YEAR)===YEAR&&r.month===state.month&&raffleSaleStore(r)===state.store&&!r.hqInv).map(invoiceRecordPrefix),''])];
+// 三個部門共用同一組號本；跳號只依年度、月份及首碼分開檢查。
+function invoiceGroupKey(r) { return JSON.stringify([Number(r.year)||YEAR,Number(r.month),invoiceRecordPrefix(r)]); }
+function invoiceBookConfig(month=state.month) {
+  return invoiceBooks[YEAR]?.shared?.[month]||{};
+}
+function invoiceLegacyBookConfigs(month=state.month) {
+  return ['flagship','guotu'].map(store=>invoiceBooks[YEAR]?.[store]?.[month]||{});
+}
+function invoiceDefaultPrefix(month=state.month) {
+  const active=invoiceBookConfig(month).active;
+  if(active!==undefined&&active!==null)return String(active);
+  // 相容前兩版分館設定：只有一個新首碼時沿用；多個不同設定時保留原月份預設，供使用者重新選定。
+  const legacy=state.invPrefixes[month]||'';
+  const previous=[...new Set(invoiceLegacyBookConfigs(month).map(c=>c.active).filter(p=>p&&p!==legacy))];
+  return previous.length===1 ? previous[0] : legacy;
+}
+// 恢復原有的後四碼順序。號本分組僅用於缺號偵測，不參與流水排序。
+function compareInvoiceRows(a,b) {
+  const left=String(a.invSuffix||'9999'),right=String(b.invSuffix||'9999');
+  return left.localeCompare(right,undefined,{numeric:true});
+}
+function invoicePrefixOptions(month=state.month) {
+  const cfg=invoiceBookConfig(month), previous=invoiceLegacyBookConfigs(month);
+  return [...new Set([invoiceDefaultPrefix(month),state.invPrefixes[month]||'',...(cfg.prefixes||[]),...previous.flatMap(c=>[...(c.prefixes||[]),c.active||'']),...state.records.filter(r=>(Number(r.year)||YEAR)===YEAR&&Number(r.month)===month&&!r.hqInv).map(invoiceRecordPrefix),''])];
 }
 function invoiceOptions(selected=invoiceDefaultPrefix()) { return invoicePrefixOptions().map(p=>`<option value="${raffleEscape(p)}" ${p===selected?'selected':''}>${raffleEscape(p)||'無首碼'}</option>`).join(''); }
 function cacheInvoiceBooks() { localStorage.setItem('invoiceBooksV1',JSON.stringify(invoiceBooks)); }
@@ -3219,16 +3237,17 @@ async function saveInvPrefix(value) {
   const prefix=String(value||'').normalize('NFKC').trim().toUpperCase();
   if(!prefix||prefix.length>20) {showToast('請輸入新的發票首碼（最多20字）',true);return;}
   if((fbDb||fbConfig?.apiKey)&&(!fbDb||!fbInitialSyncDone||!invoiceBooksReady)) {showToast('請等待雲端載入完成再設定號本',true);return;}
-  const store=state.store,month=state.month;
+  const month=state.month;
+  const knownPrefixes=invoicePrefixOptions(month).filter(Boolean);
   try {
     let cfg;
     if(fbDb) {
-      const result=await fbDb.ref(`invoiceBooks/${YEAR}/${store}/${month}`).transaction(old=>({prefixes:[...new Set([...(old?.prefixes||[]),prefix])],active:prefix}));
+      const result=await fbDb.ref(`invoiceBooks/${YEAR}/shared/${month}`).transaction(old=>({prefixes:[...new Set([...(old?.prefixes||[]),...knownPrefixes,prefix])],active:prefix}));
       if(!result.committed) throw new Error('未完成儲存');
       cfg=result.snapshot.val();
-    } else cfg={prefixes:[...new Set([...(invoiceBookConfig(store,month).prefixes||[]),prefix])],active:prefix};
-    invoiceBooks[YEAR]??={};invoiceBooks[YEAR][store]??={};invoiceBooks[YEAR][store][month]=cfg;
-    cacheInvoiceBooks();renderAllPreserveForm();showToast('✓ 新增交易預設首碼已更新，舊發票保留原號碼');
+    } else cfg={prefixes:[...new Set([...knownPrefixes,prefix])],active:prefix};
+    invoiceBooks[YEAR]??={};invoiceBooks[YEAR].shared??={};invoiceBooks[YEAR].shared[month]=cfg;
+    cacheInvoiceBooks();renderAllPreserveForm();showToast('✓ 二樓、四樓、國圖共用預設首碼已更新，舊發票保留原號碼');
   } catch(e) {showToast('發票號本儲存失敗，請重試',true);}
 }
 
@@ -3266,11 +3285,7 @@ function renderEntry() {
       if (payFilter === '全部') return true;
       return r.pay === payFilter || r.pay2 === payFilter;
     })
-    .slice().sort((a,b) => {
-      const ia = a.invSuffix || '9999';
-      const ib = b.invSuffix || '9999';
-      return invoiceGroupKey(a).localeCompare(invoiceGroupKey(b)) || ia.localeCompare(ib, undefined, {numeric:true});
-    });
+    .slice().sort(compareInvoiceRows);
 
   const pendingCount = state.records.filter(r=>r.month===state.month&&r.pending&&!r.voided).length;
   const deptFilters = ['所有','2F','4F','國圖'].map(d =>
@@ -3435,12 +3450,12 @@ function renderEntry() {
       <p id="customer-history-status" role="status"></p>
       <div id="customer-history-results"></div>
     </details>
-    <div class="section-title"><span>🧾</span> 本月發票號本（${state.store==='guotu'?'國圖':'旗艦'} ${state.month}月）</div>
+    <div class="section-title"><span>🧾</span> 本月發票號本（${state.month}月｜二樓、四樓、國圖共用）</div>
     <div class="inv-prefix-row" style="flex-wrap:wrap">
       <label>預設首碼</label><select onchange="saveInvPrefix(this.value)">${invoiceOptions()}</select>
       <input type="text" id="inv-prefix-input" placeholder="新號本首碼，例如 XC-9133" maxlength="20">
       <button type="button" class="btn-secondary" onclick="saveInvPrefix(document.getElementById('inv-prefix-input').value)">新增首碼並設為預設</button>
-      <span>只影響新增交易；補登舊發票時，可在下方選回舊號本。首碼請包含後4碼之前的全部內容。</span>
+      <span>三個部門共用預設首碼，只影響新增交易；同月換號本直接新增首碼，補登舊發票可選回舊號本。首碼請包含後4碼之前的全部內容。</span>
     </div>
     <div class="section-title"><span>+</span> 新增交易</div>
     <div class="entry-form">
@@ -3939,7 +3954,7 @@ function downloadMonthExcel() {
   const prefix = invoiceDefaultPrefix();
   const recs = state.records
     .filter(r => r.month === state.month)
-    .slice().sort((a,b) => (a.invSuffix||'9999').localeCompare(b.invSuffix||'9999', undefined, {numeric:true}));
+    .slice().sort(compareInvoiceRows);
 
   // 每個付款方式各一欄，金額正確拆分（訂金/尾款各歸各的付款方式）
   const PAY_COLS = PAY_METHODS;
